@@ -4,21 +4,55 @@ import { getCurrentUser } from "@/lib/get-current-user";
 import { sendOrderConfirmation } from "@/lib/email";
 
 export async function POST(request: NextRequest) {
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Некоректний запит" }, { status: 400 });
+  }
   const { items, type, address, paymentMethod, contactName, contactPhone, contactEmail, comment, restaurantId } = body;
 
-  if (!items || items.length === 0) {
+  if (!Array.isArray(items) || items.length === 0) {
     return NextResponse.json({ error: "Кошик порожній" }, { status: 400 });
   }
-  if (!restaurantId || !contactName || !contactPhone) {
+  if (![restaurantId, contactName, contactPhone].every((value) => typeof value === "string" && value.trim())) {
     return NextResponse.json({ error: "Заповніть обов'язкові поля" }, { status: 400 });
+  }
+  if (!["DELIVERY", "PICKUP"].includes(type) || !["ONLINE", "ON_PICKUP"].includes(paymentMethod)
+    || [address, contactEmail, comment].some((value) => value != null && typeof value !== "string")) {
+    return NextResponse.json({ error: "Некоректні дані замовлення" }, { status: 400 });
   }
   if (type === "DELIVERY" && !address) {
     return NextResponse.json({ error: "Вкажіть адресу доставки" }, { status: 400 });
   }
 
+  if (items.some((item) => !item || typeof item.id !== "string" || !item.id.trim()
+    || !Number.isSafeInteger(item.qty) || item.qty <= 0 || item.qty > 2147483647)
+    || new Set(items.map((item) => item.id)).size !== items.length) {
+    return NextResponse.json({ error: "Некоректні позиції або кількість" }, { status: 400 });
+  }
+
+  const menuItems = await prisma.menuItem.findMany({
+    where: {
+      id: { in: items.map((item) => item.id) },
+      isAvailable: true,
+      restaurants: { some: { id: restaurantId, isActive: true } },
+    },
+    select: { id: true, priceCents: true },
+  });
+  if (menuItems.length !== items.length) {
+    return NextResponse.json({ error: "Деякі страви недоступні в цьому ресторані" }, { status: 400 });
+  }
+  const prices = new Map(menuItems.map((item) => [item.id, item.priceCents]));
+  const orderItems = items.map((item: { id: string; qty: number }) => ({
+    menuItemId: item.id,
+    quantity: item.qty,
+    priceAtOrder: prices.get(item.id)!,
+  }));
+  const totalCents = orderItems.reduce((sum, item) => sum + item.priceAtOrder * item.quantity, 0);
+  if (orderItems.some((item) => !Number.isSafeInteger(item.priceAtOrder) || item.priceAtOrder <= 0)
+    || !Number.isSafeInteger(totalCents) || totalCents > 2147483647) {
+    return NextResponse.json({ error: "Некоректна сума замовлення" }, { status: 400 });
+  }
   const user = await getCurrentUser();
-  const totalCents = items.reduce((sum: number, i: { priceCents: number; qty: number }) => sum + i.priceCents * i.qty, 0);
 
   const order = await prisma.order.create({
     data: {
@@ -32,11 +66,7 @@ export async function POST(request: NextRequest) {
       restaurantId,
       userId: user?.id ?? null,
       items: {
-        create: items.map((i: { id: string; qty: number; priceCents: number; name?: string }) => ({
-          menuItemId: i.id,
-          quantity: i.qty,
-          priceAtOrder: i.priceCents,
-        })),
+        create: orderItems,
       },
     },
     include: { items: { include: { menuItem: true } } },

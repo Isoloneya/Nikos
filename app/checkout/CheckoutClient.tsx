@@ -40,7 +40,7 @@ export default function CheckoutClient({ restaurants }: { restaurants: Restauran
     setErrorMsg("");
 
     const payload = {
-      items: cart.map((i) => ({ id: i.id, qty: i.qty, priceCents: i.priceCents })),
+      items: cart.map((i) => ({ id: i.id, qty: i.qty })),
       type: type === "delivery" ? "DELIVERY" : "PICKUP",
       address: type === "delivery" ? address : null,
       paymentMethod: payment === "online" ? "ONLINE" : "ON_PICKUP",

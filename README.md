@@ -149,3 +149,25 @@ nikos-site/
 ## Розгортання
 
 Проєкт задеплоєний на **Vercel**. База даних — PostgreSQL на **Neon**. Перед першим запуском на новому середовищі необхідно виконати `npx prisma migrate deploy` для застосування схеми до бази, адреса якої передається через `DATABASE_URL`. Email-сповіщення в продакшн-середовищі потребують верифікованого домену в Resend — без цього листи з домену `resend.dev` можуть потрапляти в спам.
+
+## Administrator credentials
+
+Administrator credentials must be supplied through `ADMIN_EMAIL` and
+`ADMIN_PASSWORD` in the local, ignored `.env` file or the deployment environment.
+Use a unique password of at least 16 characters and at most 72 UTF-8 bytes.
+The seed has no default administrator credentials and validates these variables
+before writing data. Seeding updates the password for the supplied email.
+
+To rotate an existing administrator password without seeding restaurant data,
+set `DATABASE_URL` to the intended database, set `ADMIN_EMAIL` to the existing
+administrator email and `ADMIN_PASSWORD` to a new secret, then run
+`npm run admin:reset-password`. This command loads `.env` (Node.js 20.6+).
+Remove `ADMIN_PASSWORD` from the environment after use.
+
+The formerly committed password and `prisma/dev.db` must be treated as exposed.
+Rotate that password wherever it was reused. If existing administrator sessions
+may be compromised, rotate `AUTH_SECRET` in the deployment as well (this also
+invalidates customer sessions).
+Removing the database from tracking does not remove it from Git history or clones;
+history cleanup requires coordinated repository maintenance. Local database files
+are ignored and must never be committed.

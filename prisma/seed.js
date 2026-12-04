@@ -4,6 +4,19 @@ const bcrypt = require("bcryptjs");
 const prisma = new PrismaClient();
 
 async function main() {
+  const email = process.env.ADMIN_EMAIL?.trim();
+  const password = process.env.ADMIN_PASSWORD;
+  if (!email || !password || password.length < 16 || Buffer.byteLength(password, "utf8") > 72) {
+    throw new Error("Set ADMIN_EMAIL and ADMIN_PASSWORD (16 or more characters, at most 72 UTF-8 bytes) before seeding.");
+  }
+  const passwordHash = await bcrypt.hash(password, 12);
+  await prisma.adminUser.upsert({
+    where: { email },
+    update: { passwordHash },
+    create: { email, passwordHash },
+  });
+  if (process.argv.includes("--admin-only")) return;
+
   const kyiv = await prisma.restaurant.create({
     data: {
       name: "Niko's Хрещатик",
@@ -95,14 +108,6 @@ async function main() {
     console.log(`✔ ${d.name}`);
   }
 
-  const passwordHash = await bcrypt.hash("admin123", 10);
-
-  await prisma.adminUser.create({
-    data: {
-      email: "admin@nikos.ua",
-      passwordHash,
-    },
-  });
 }
 
 main()
